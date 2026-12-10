@@ -1,0 +1,109 @@
+# ============================================================================
+#  Continuous Integration: every push builds the plugin on Windows, macOS and
+#  Linux, runs it through pluginval (an industry-standard plugin tester), and
+#  uploads the built .vst3 files so you can download them from the Actions tab.
+#
+#  Push a tag like v0.1.0 and the builds are also attached to a GitHub Release.
+# ============================================================================
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:     # lets you click "Run workflow" manually
+
+permissions:
+  contents: write        # needed to create Releases on tags
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            pluginval: pluginval_Windows.zip
+            pluginval_bin: ./pluginval.exe
+          - name: macOS
+            os: macos-latest
+            pluginval: pluginval_macOS.zip
+            pluginval_bin: ./pluginval.app/Contents/MacOS/pluginval
+          - name: Linux
+            os: ubuntu-24.04
+            pluginval: pluginval_Linux.zip
+            pluginval_bin: xvfb-run -a ./pluginval
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xvfb libasound2-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev \
+            libfreetype-dev libfontconfig1-dev libgl1-mesa-dev libjack-jackd2-dev
+
+      # Cache the downloaded JUCE source so builds don't re-clone it every time.
+      - name: Cache JUCE download
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+                -DFETCHCONTENT_BASE_DIR="$PWD/.deps" \
+                -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+                $([ "$RUNNER_OS" = "Linux" ] && echo "-G Ninja")
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          curl -sSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          unzip -q pv.zip
+          ${{ matrix.pluginval_bin }} --strictness-level 5 --validate-in-process \
+            --skip-gui-tests --output-dir pluginval-logs \
+            "build/FirstGain_artefacts/Release/VST3/First Gain.vst3"
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cd build/FirstGain_artefacts/Release/VST3
+          7z a "$GITHUB_WORKSPACE/dist/FirstGain-${{ matrix.name }}-VST3.zip" "First Gain.vst3"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FirstGain-${{ matrix.name }}
+          path: dist/*.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pluginval-logs-${{ matrix.name }}
+          path: pluginval-logs
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: FirstGain-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: "*.zip"
