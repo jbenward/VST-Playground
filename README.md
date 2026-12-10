@@ -46,7 +46,16 @@ A plugin is a shared library (a `.vst3` bundle) that a **host** (your DAW: Reape
 - *(Optional)* A free DAW for testing. **Reaper** (fully functional free evaluation) works well for plugin dev.
 
 ### 2. Get the code and build
-Open **"Developer PowerShell for VS 2022"** from the Start menu:
+
+**Quick way:** in any PowerShell window, from the repo folder:
+```powershell
+.\build.ps1 -Run        # builds Debug, then opens the Standalone app
+.\build.ps1 -Release    # optimized build
+.\build.ps1 -Install    # also copies the .vst3 into C:\Program Files\Common Files\VST3
+```
+(If scripts are blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.)
+
+**Manual way** (what the script does), from **"Developer PowerShell for VS 2022"**:
 
 ```powershell
 cd $HOME\source

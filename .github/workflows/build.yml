@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build xvfb libasound2-dev libx11-dev \
-            libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxi-dev libxext-dev \
             libfreetype-dev libfontconfig1-dev libgl1-mesa-dev libjack-jackd2-dev
 
       # Cache the downloaded JUCE source so builds don't re-clone it every time.
@@ -71,17 +71,17 @@ jobs:
         shell: bash
         run: |
           curl -sSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
-          unzip -q pv.zip
+          cmake -E tar xf pv.zip    # cmake can unzip on every OS (Windows has no unzip)
           ${{ matrix.pluginval_bin }} --strictness-level 5 --validate-in-process \
             --skip-gui-tests --output-dir pluginval-logs \
-            "build/FirstGain_artefacts/Release/VST3/First Gain.vst3"
+            --validate "build/FirstGain_artefacts/Release/VST3/First Gain.vst3"
 
       - name: Package
         shell: bash
         run: |
           mkdir -p dist
           cd build/FirstGain_artefacts/Release/VST3
-          7z a "$GITHUB_WORKSPACE/dist/FirstGain-${{ matrix.name }}-VST3.zip" "First Gain.vst3"
+          cmake -E tar cf "$GITHUB_WORKSPACE/dist/FirstGain-${{ matrix.name }}-VST3.zip" --format=zip "First Gain.vst3"
 
       - uses: actions/upload-artifact@v4
         with:
