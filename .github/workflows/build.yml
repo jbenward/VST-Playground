@@ -67,25 +67,34 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      # Our own DSP unit tests (plugins/*/Tests). Fails the build if any check fails.
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
       - name: Validate with pluginval
         shell: bash
         run: |
           curl -sSL -o pv.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
           cmake -E tar xf pv.zip    # cmake can unzip on every OS (Windows has no unzip)
-          ${{ matrix.pluginval_bin }} --strictness-level 5 --validate-in-process \
-            --skip-gui-tests --output-dir pluginval-logs \
-            --validate "build/FirstGain_artefacts/Release/VST3/First Gain.vst3"
+          for plugin in build/plugins/*/*_artefacts/Release/VST3/*.vst3; do
+            echo "=== Validating $plugin ==="
+            ${{ matrix.pluginval_bin }} --strictness-level 5 --validate-in-process \
+              --skip-gui-tests --output-dir pluginval-logs --validate "$plugin"
+          done
 
       - name: Package
         shell: bash
         run: |
           mkdir -p dist
-          cd build/FirstGain_artefacts/Release/VST3
-          cmake -E tar cf "$GITHUB_WORKSPACE/dist/FirstGain-${{ matrix.name }}-VST3.zip" --format=zip "First Gain.vst3"
+          for dir in build/plugins/*/*_artefacts/Release/VST3; do
+            name=$(basename "$(dirname "$(dirname "$(dirname "$dir")")")")   # e.g. Datapath
+            (cd "$dir" && cmake -E tar cf "$GITHUB_WORKSPACE/dist/$name-${{ matrix.name }}-VST3.zip" --format=zip *.vst3)
+          done
+          ls dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FirstGain-${{ matrix.name }}
+          name: plugins-${{ matrix.name }}
           path: dist/*.zip
 
       - uses: actions/upload-artifact@v4
@@ -102,7 +111,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: FirstGain-*
+          pattern: plugins-*
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:

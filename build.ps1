@@ -3,16 +3,20 @@
   One-command local build for Windows.
 
 .EXAMPLE
-  .\build.ps1              # Debug build
-  .\build.ps1 -Release     # Release build
-  .\build.ps1 -Run         # build, then launch the Standalone app
-  .\build.ps1 -Install     # build, then copy the .vst3 into your system VST3 folder (asks for admin)
+  .\build.ps1                      # Debug build of Datapath-8
+  .\build.ps1 -Run                 # build, then launch the Standalone app
+  .\build.ps1 -Release -Install    # optimized build, copied into your system VST3 folder (asks for admin)
+  .\build.ps1 -Test                # build and run the DSP tests
+  .\build.ps1 -Plugin FirstGain    # work on a different plugin
 
   If PowerShell refuses to run scripts, run this once:
     Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 #>
 param(
+    [ValidateSet("Datapath", "FirstGain")]
+    [string]$Plugin = "Datapath",
     [switch]$Release,
+    [switch]$Test,
     [switch]$Run,
     [switch]$Install
 )
@@ -39,21 +43,30 @@ if (-not (Test-Path "build\CMakeCache.txt")) {
 }
 
 # --- Build
-Write-Host "Building $config..." -ForegroundColor Cyan
-& $cmake --build build --config $config --parallel
+Write-Host "Building $Plugin ($config)..." -ForegroundColor Cyan
+$targets = @("${Plugin}_VST3", "${Plugin}_Standalone")
+if ($Test) { $targets += "${Plugin}Tests" }
+& $cmake --build build --config $config --parallel --target @targets
 if ($LASTEXITCODE) { throw "Build failed. If the .vst3 is locked, close your DAW and try again." }
 
-$out = "build\FirstGain_artefacts\$config"
+if ($Test) {
+    & "build\plugins\$Plugin\${Plugin}Tests_artefacts\$config\${Plugin}Tests.exe"
+    if ($LASTEXITCODE) { throw "Tests failed" }
+}
+
+$out = "build\plugins\$Plugin\${Plugin}_artefacts\$config"
+$vst3 = Get-ChildItem "$out\VST3" -Filter *.vst3 | Select-Object -First 1
+$exe  = Get-ChildItem "$out\Standalone" -Filter *.exe | Select-Object -First 1
 Write-Host "`nDone!" -ForegroundColor Green
-Write-Host "  VST3:       $out\VST3\First Gain.vst3"
-Write-Host "  Standalone: $out\Standalone\First Gain.exe"
+Write-Host "  VST3:       $($vst3.FullName)"
+Write-Host "  Standalone: $($exe.FullName)"
 
 if ($Install) {
     $dest = "$env:CommonProgramFiles\VST3"
     Write-Host "Copying to $dest (admin prompt)..." -ForegroundColor Cyan
-    $src = (Resolve-Path "$out\VST3\First Gain.vst3").Path
+    $src = $vst3.FullName
     Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command",
         "Copy-Item -Recurse -Force '$src' '$dest'"
 }
 
-if ($Run) { Start-Process "$out\Standalone\First Gain.exe" }
+if ($Run) { Start-Process $exe.FullName }
